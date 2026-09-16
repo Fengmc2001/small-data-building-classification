@@ -1,0 +1,19 @@
+# Data and trained artifacts are intentionally not tracked.
+data/
+artifacts/
+models/
+*.npz
+*.pkl
+*.pth
+*.pt
+
+# Python and Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# Local files
+.DS_Store
+.env
