@@ -17,3 +17,9 @@ venv/
 # Local files
 .DS_Store
 .env
+
+# Local training and prediction artifacts
+gw_dataset/
+*.joblib
+*-predictions.csv
+paired-metrics.json

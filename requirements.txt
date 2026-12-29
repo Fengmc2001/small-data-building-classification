@@ -1,12 +1,8 @@
+-r requirements-classifier.txt
 # The versions below match the retained Colab execution log.
-numpy==2.0.2
 pillow==11.3.0
 tqdm==4.67.1
-joblib==1.5.2
-scikit-learn==1.6.1
 timm==1.0.22
-xgboost==3.1.2
-lightgbm==4.6.0
 
 # Install the CPU or CUDA build appropriate for the machine from pytorch.org.
 torch==2.9.0

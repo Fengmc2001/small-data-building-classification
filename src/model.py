@@ -18,12 +18,23 @@ def add_pseudo_labels(
     y_labeled: np.ndarray,
     x_unlabeled: np.ndarray,
     confidence_threshold: float = 0.85,
+    *,
+    max_iter: int = 30,
+    diagnostics: dict | None = None,
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Use graph-based label propagation and keep only confident pseudo-labels."""
+    if not len(x_unlabeled):
+        raise ValueError("Label spreading requires at least one unlabeled example")
     x_combined = np.concatenate([x_labeled, x_unlabeled])
     y_combined = np.concatenate([y_labeled, np.full(len(x_unlabeled), -1)])
-    ssl = LabelSpreading(kernel="knn", n_neighbors=7, alpha=0.8, max_iter=30, n_jobs=-1)
+    ssl = LabelSpreading(kernel="knn", n_neighbors=7, alpha=0.8, max_iter=max_iter, n_jobs=-1)
     ssl.fit(x_combined, y_combined)
+    if diagnostics is not None:
+        # In the pinned scikit-learn version, n_iter_ reaches max_iter on exhaustion.
+        diagnostics.update(
+            max_iter=int(ssl.max_iter), iterations=int(ssl.n_iter_),
+            converged=bool(ssl.n_iter_ < ssl.max_iter), threshold=confidence_threshold,
+        )
 
     probabilities = ssl.predict_proba(x_unlabeled)
     keep = probabilities.max(axis=1) >= confidence_threshold

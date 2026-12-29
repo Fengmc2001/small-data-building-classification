@@ -1,59 +1,51 @@
-# Small-Data Building Image Classification
+# 少ない画像で16種類の建物を分類する
 
-I built this project for a 16-class building-image classification task under a deliberately small-data setting: 1,120 labeled images, 80 unlabeled images, and 800 validation images. My initial end-to-end ResNet50 fine-tuning runs reached nearly perfect training accuracy but only about 58–60% on validation. That gap pushed me away from training a large vision model as the classifier and toward a hybrid pipeline built around pretrained visual features.
+日本語 · [English](README.en.md) · [実験記録](results/RESULTS.md) · [分類器の実装](src/model.py)
 
-The final retained implementation uses ConvNeXt-Large as a frozen feature extractor and averages features across TenCrop views at inference time. I then add high-confidence pseudo-labels with Label Spreading, reduce features with cosine-kernel PCA, and combine SVM, Random Forest, XGBoost, and LightGBM in a stacking classifier. The project reflects the practical question I wanted to answer: how can I get useful generalization from a small image dataset without pretending that a large end-to-end model has enough data?
+建物の画像1,120枚で ResNet50 を微調整すると、訓練データはほぼ全問正解でも、検証精度は6割前後でした。そこで画像の特徴抽出には学習済みの ConvNeXt-Large を固定して使い、同じ特徴から複数の分類器を試しました。
 
-## What I built
+| 当時の実験ノートに残るモデル | 検証精度（800枚） |
+| --- | ---: |
+| カーネル PCA ＋ SVM | 75.38% |
+| 4モデルのスタッキング | 74.75% |
 
-The repository turns the original course notebooks into a small, runnable pipeline. `src/data.py` keeps the supplied image-and-label layout intact. `src/features.py` handles TenCrop preprocessing and ConvNeXt feature extraction. `src/model.py` contains pseudo-label selection and the hybrid classifier, while `src/run.py` trains, evaluates, and writes only local artifacts.
+この記録では SVM 単体がわずかに上回りました。ただ、集計値だけでは、どの画像で正解と不正解が入れ替わったのか分かりません。次の実験で比較できるよう、同じ検証画像に対する2通りの予測を保存する機能を追加しました。
 
-```text
-images -> ConvNeXt-Large + TenCrop -> 1536-d features
-                                      |
-                         Label Spreading on 80 unlabeled images
-                                      |
-             Kernel PCA + SVM / Random Forest / XGBoost / LightGBM
-                                      |
-                           Logistic-regression stacking classifier
+元の画像や提出先の非公開テスト結果は含まれません。表は過去の検証結果です。今回、元データを使った再学習は行っていません。
+
+## 画像なしで試す
+
+Python 3.10 以降の標準ライブラリだけで、10件の架空の予測を比べられます。
+
+```sh
+python3 -m src.compare examples/synthetic/baseline.csv examples/synthetic/candidate.csv
+python3 -m unittest discover -s tests -v
 ```
 
-## Result record
+2つとも正解は10件中6件です。片方だけが正解した例はそれぞれ2件ずつあります。クラスごとの再現率を単純平均すると **44.44% と 66.67%** です。`--json` を付けると、どのクラスで予測が変わったかも確認できます。
 
-The original experiment history is not fully internally consistent, so I keep the numbers separated rather than selecting the most flattering one. The retained stacking run reports 74.75% validation accuracy, while a single SVM reports 75.38%. A later cached-model notebook records 77.00%, but its saved output refers to a now-missing local path; I have therefore not used it as the repository's headline result.
+分類器まで動かす場合は、仮想環境で次を実行します。Mac で LightGBM や XGBoost が読み込めない場合は、OpenMP の実行環境も確認してください。
 
-I also explored a ViT approach later and observed a validation score around 93%. I no longer have the corresponding code, configuration, or logs, so I do not present it as reproducible evidence. It is a follow-up research note, not a benchmark claim. The full record is in [results/RESULTS.md](results/RESULTS.md).
-
-The original course used a hidden test set. I do not have an official hidden-test score, so all reported values are validation results.
-
-## Reproducing the retained pipeline
-
-The course dataset is not included. Put an authorized copy in a local directory with this layout:
-
-```text
-gw_dataset/
-  train/*.png
-  train-u/*.png
-  val/*.png
-  y_train.npy
-  y_val.npy
+```sh
+python3 -m pip install -r requirements-classifier.txt
+python3 -m src.smoke
 ```
 
-Create an environment, install the dependencies, and run the pipeline. The first execution downloads pretrained ConvNeXt weights through `timm` and can take substantial time on CPU.
+合成した特徴量を使い、疑似ラベルの選別、4モデルの学習、64件の予測の突き合わせを行います。手元ではラベル伝播が元の上限30回では収束せず、上限を200回にしたときは44回で収束しました。元の建物画像については同じ挙動になるか分かりません。
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python -m src.run --data-root /path/to/gw_dataset --output-dir artifacts
+## 画像から実行する
+
+```sh
+python3 -m pip install -r requirements.txt
+python3 -m src.run --data-root ./gw_dataset --output-dir artifacts --compare-svm
 ```
 
-The command saves the feature cache, model, confusion matrix, and metrics under `artifacts/`. Those outputs are ignored by Git because they are generated files and the trained models are large and version-sensitive.
+使用許可のあるデータを `gw_dataset/` に置きます。`train/`、`train-u/`、`val/` の各 PNG は 224 × 224 ピクセルです。`y_train.npy` と `y_val.npy` の整数ラベルはファイル名の昇順に対応させます。学習用1,120枚、ラベルなし80枚、検証用800枚という構成でした。初回のみ事前学習済みの重みを取得します。
 
-## Scope and limitations
+- [特徴抽出](src/features.py)では、1枚から切り出した10通りの画像の特徴を平均します。
+- [分類](src/model.py)では、信頼度が0.85以上の疑似ラベルを追加します。ランダムフォレスト、LightGBM、XGBoost、SVM の予測と元の特徴量をロジスティック回帰に渡します。カーネル PCA は SVM の分岐で使います。
+- [比較](src/evaluate.py)では、同じ学習で得た SVM の予測とスタッキングの予測を照合します。`metrics.json` にはラベル伝播の収束状況、`paired-metrics.json` にはクラス別の結果も残ります。
 
-I publish my pipeline code, not the course dataset, course materials, or trained binary artifacts. The original notebooks contained several experimental branches, cached models, and duplicated downloads; this repository preserves the final engineering path rather than presenting that working directory as a polished research record. The implementation has not been rerun after this cleanup because the original dataset is excluded.
+`--label-max-iter` の既定値は30です。データを替えた場合は新しい出力先か `--force-features` を使ってください。出力 CSV の行番号は実行内でのみ有効です。異なる実験を比較する場合は、共通の画像 ID を用意してください。
 
-## License
-
-The code in this repository is available under the [MIT License](LICENSE). The dataset, pretrained model weights, and third-party libraries have their own terms.
+コードは [MIT](LICENSE) で公開しています。データと事前学習済み重みには、それぞれの利用条件が適用されます。

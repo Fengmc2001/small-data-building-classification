@@ -1,0 +1,11 @@
+id,truth,prediction
+s1,A,A
+s2,A,A
+s3,A,A
+s4,A,A
+s5,A,A
+s6,A,B
+s7,B,A
+s8,B,A
+s9,C,C
+s10,C,B
